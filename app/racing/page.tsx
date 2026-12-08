@@ -36,8 +36,8 @@ export default async function RacingPage() {
       {/* Info banner */}
       <div className="bg-[#122236] border border-[#1E3A5F] rounded-lg px-4 py-3 mb-6">
         <p className="text-sm text-[#94A3B8]">
-          <span className="text-[#FF6B00] font-bold">Free API tier</span> — showing yesterday&apos;s race cards from Indian venues.
-          Covers Mumbai, Pune, Bangalore, Hyderabad, Delhi, Chennai & Kolkata.
+          <span className="text-[#FF6B00] font-bold">Free API tier</span> — showing yesterday&apos;s race results.
+          Covers UK, Ireland, France &amp; USA fixtures. Indian racing data coming soon.
           Upgrade to paid tier for live race cards with real-time odds.
         </p>
       </div>
@@ -45,10 +45,10 @@ export default async function RacingPage() {
       {raceDays.length === 0 ? (
         <div className="text-center py-16">
           <div className="text-5xl mb-4">🏇</div>
-          <h2 className="font-extrabold text-xl uppercase mb-2">No Racing Yesterday</h2>
+          <h2 className="font-extrabold text-xl uppercase mb-2">No Racing Data</h2>
           <p className="text-[#64748B] text-sm">
-            Indian race meetings typically run on weekends (Sat &amp; Sun).
-            Major venues: Mumbai, Pune, Bangalore, Hyderabad.
+            No race results found for yesterday. Race meetings typically run on weekends.
+            Check back during the racing season.
           </p>
           <div className="mt-6 grid grid-cols-2 gap-3 max-w-xs mx-auto">
             {[
@@ -74,7 +74,7 @@ export default async function RacingPage() {
                   <span className="text-2xl">{venueFlag(day.venue)}</span>
                   <div>
                     <h2 className="font-extrabold text-xl uppercase">{day.venue}</h2>
-                    <p className="text-[10px] text-[#64748B]">{day.races.length} races · {day.date}</p>
+                    <p className="text-[10px] text-[#64748B]">{day.races.length} races · {day.date}{day.country && day.country !== 'Unknown' ? ` · ${day.country}` : ''}</p>
                   </div>
                 </div>
               </div>

@@ -1,6 +1,7 @@
 // Indian Horse Racing data - server-side only
-// apihorseracing.com - Free tier: yesterday's data, 50 req/day
-// India venues: Mumbai, Pune, Bangalore, Hyderabad, Delhi, Chennai, Kolkata
+// apihorseracing.com - Free tier: yesterday's results, 50 req/day
+// Coverage: primarily UK/IRE/FR/USA — India filtered from results if present
+// API docs: /v1/results/yesterday, /v1/racecards/{date}, /v1/meetings/{date}
 
 const RACING_BASE = 'https://api.apihorseracing.com/v1'
 
@@ -36,18 +37,20 @@ export interface Race {
     winOdds?: number
   }
   status: 'upcoming' | 'completed'
+  country?: string
 }
 
 export interface RaceDay {
   date: string
   venue: string
+  country?: string
   races: Race[]
 }
 
 async function fetchRacing(path: string) {
   const res = await fetch(`${RACING_BASE}${path}`, {
     headers: {
-      'x-api-key': process.env.HORSERACING_KEY!,
+      'X-API-Key': process.env.HORSERACING_KEY!,
       'Accept': 'application/json'
     },
     next: { revalidate: 1800 } // 30 min cache - yesterday's data doesn't change
@@ -61,26 +64,28 @@ async function fetchRacing(path: string) {
   return res.json()
 }
 
-// Map API venue codes to display names
-function formatVenue(venue: string): string {
-  const venues: Record<string, string> = {
-    'MRC': 'Mumbai',
-    'RWITC': 'Mumbai',
-    'PRC': 'Pune',
-    'BTC': 'Bangalore',
-    'HIRC': 'Hyderabad',
-    'DRC': 'Delhi',
-    'MTC': 'Chennai',
-    'RWI': 'Kolkata',
-    'Mumbai': 'Mumbai',
-    'Pune': 'Pune',
-    'Bangalore': 'Bangalore',
-    'Hyderabad': 'Hyderabad',
-    'Delhi': 'Delhi',
-    'Chennai': 'Chennai',
-    'Kolkata': 'Kolkata',
+// Map API venue codes/names to display names and country
+function formatVenue(venue: string): { display: string; country: string } {
+  const venues: Record<string, { display: string; country: string }> = {
+    // Indian venues
+    'MRC': { display: 'Mumbai', country: 'India' },
+    'RWITC': { display: 'Mumbai', country: 'India' },
+    'PRC': { display: 'Pune', country: 'India' },
+    'BTC': { display: 'Bangalore', country: 'India' },
+    'HIRC': { display: 'Hyderabad', country: 'India' },
+    'DRC': { display: 'Delhi', country: 'India' },
+    'MTC': { display: 'Chennai', country: 'India' },
+    'RWI': { display: 'Kolkata', country: 'India' },
+    'Mumbai': { display: 'Mumbai', country: 'India' },
+    'Pune': { display: 'Pune', country: 'India' },
+    'Bangalore': { display: 'Bangalore', country: 'India' },
+    'Bengaluru': { display: 'Bangalore', country: 'India' },
+    'Hyderabad': { display: 'Hyderabad', country: 'India' },
+    'Delhi': { display: 'Delhi', country: 'India' },
+    'Chennai': { display: 'Chennai', country: 'India' },
+    'Kolkata': { display: 'Kolkata', country: 'India' },
   }
-  return venues[venue] || venue
+  return venues[venue] || { display: venue, country: 'Unknown' }
 }
 
 function transformRace(raw: any): Race {
@@ -92,60 +97,76 @@ function transformRace(raw: any): Race {
     weight: r.weight || r.carried_weight,
     age: r.age,
     form: r.form || r.recent_form,
-    odds: r.odds || r.morning_line,
-    position: r.position || r.finish_position,
-    rating: r.rating || r.official_rating
+    odds: r.odds || r.morning_line || r.sp,
+    position: r.position || r.finish_position || r.finishing_position,
+    rating: r.rating || r.official_rating || r.or
   }))
 
   // Determine status from results
   const hasResults = raw.results || raw.winner || (runners.some((r: Runner) => r.position))
 
+  const venueStr = raw.venue || raw.track || raw.course || raw.meeting || ''
+  const { display: venueDisplay, country } = formatVenue(venueStr)
+
   return {
-    raceId: raw.race_id || raw.id || `${raw.venue}-${raw.race_number}-${raw.date}`,
-    venue: formatVenue(raw.venue || raw.track || ''),
-    raceName: raw.race_name || raw.name || `Race ${raw.race_number}`,
-    raceNumber: parseInt(raw.race_number) || 0,
-    raceDate: raw.date || raw.race_date || '',
-    raceTime: raw.time || raw.race_time || raw.start_time || '',
-    distance: raw.distance ? `${raw.distance}m` : (raw.race_distance || ''),
-    surface: raw.surface || raw.track_condition || raw.going || 'Turf',
-    raceClass: raw.class || raw.race_class,
-    prizeMoney: raw.prize || raw.prize_money ? `₹${raw.prize || raw.prize_money}` : undefined,
+    raceId: raw.race_id || raw.id || `${venueStr}-${raw.race_number || raw.number}-${raw.date || raw.race_date}`,
+    venue: venueDisplay,
+    country,
+    raceName: raw.race_name || raw.name || raw.title || `Race ${raw.race_number || raw.number || ''}`,
+    raceNumber: parseInt(raw.race_number || raw.number || '0') || 0,
+    raceDate: raw.date || raw.race_date || raw.meeting_date || '',
+    raceTime: raw.time || raw.race_time || raw.start_time || raw.off_time || '',
+    distance: raw.distance ? `${raw.distance}${raw.distance_unit || 'm'}` : (raw.race_distance || ''),
+    surface: raw.surface || raw.track_condition || raw.going || raw.track_type || 'Turf',
+    raceClass: raw.class || raw.race_class || raw.pattern,
+    prizeMoney: raw.prize || raw.prize_money ? `₹${(raw.prize || raw.prize_money).toLocaleString('en-IN')}` : undefined,
     runners,
     results: hasResults ? {
-      first: runners.find((r: Runner) => r.position === 1)?.name || raw.results?.first || '',
+      first: runners.find((r: Runner) => r.position === 1)?.name || raw.results?.first || raw.winner || '',
       second: runners.find((r: Runner) => r.position === 2)?.name || raw.results?.second || '',
       third: runners.find((r: Runner) => r.position === 3)?.name || raw.results?.third || '',
+      winOdds: raw.win_sp || raw.win_odds,
     } : undefined,
     status: hasResults ? 'completed' : 'upcoming'
   }
 }
 
-// Get yesterday's race cards (free tier gives yesterday)
+// Extract races from API response envelope {meta, data} or bare array
+function extractRaces(response: any): Race[] {
+  let raw: any[] = []
+  if (Array.isArray(response)) {
+    raw = response
+  } else if (response?.data) {
+    raw = Array.isArray(response.data) ? response.data : [response.data]
+  } else if (response?.races) {
+    raw = response.races
+  } else if (response?.results) {
+    raw = response.results
+  }
+  return raw.map(transformRace)
+}
+
+// Get yesterday's race results (correct free-tier endpoint)
 export async function getYesterdayRaces(): Promise<RaceDay[]> {
   try {
-    // Calculate yesterday's date
+    const response = await fetchRacing('/results/yesterday')
+    const races = extractRaces(response)
+
+    // Group by venue
+    const byVenue: Record<string, { races: Race[]; country: string }> = {}
+    races.forEach(race => {
+      if (!byVenue[race.venue]) byVenue[race.venue] = { races: [], country: race.country || 'Unknown' }
+      byVenue[race.venue].races.push(race)
+    })
+
     const yesterday = new Date()
     yesterday.setDate(yesterday.getDate() - 1)
     const dateStr = yesterday.toISOString().split('T')[0]
 
-    // Try to get races by date
-    const data = await fetchRacing(`/races?date=${dateStr}`)
-
-    // Group by venue
-    const races: Race[] = Array.isArray(data)
-      ? data.map(transformRace)
-      : (data.races || data.data || []).map(transformRace)
-
-    const byVenue: Record<string, Race[]> = {}
-    races.forEach(race => {
-      if (!byVenue[race.venue]) byVenue[race.venue] = []
-      byVenue[race.venue].push(race)
-    })
-
-    return Object.entries(byVenue).map(([venue, venueRaces]) => ({
+    return Object.entries(byVenue).map(([venue, { races: venueRaces, country }]) => ({
       date: dateStr,
       venue,
+      country,
       races: venueRaces.sort((a, b) => a.raceNumber - b.raceNumber)
     }))
   } catch (err) {
@@ -154,24 +175,48 @@ export async function getYesterdayRaces(): Promise<RaceDay[]> {
   }
 }
 
+// Get today's race cards
+export async function getTodayRacecards(): Promise<RaceDay[]> {
+  try {
+    const response = await fetchRacing('/racecards/today')
+    const races = extractRaces(response)
+
+    const byVenue: Record<string, { races: Race[]; country: string }> = {}
+    races.forEach(race => {
+      if (!byVenue[race.venue]) byVenue[race.venue] = { races: [], country: race.country || 'Unknown' }
+      byVenue[race.venue].races.push(race)
+    })
+
+    const today = new Date().toISOString().split('T')[0]
+
+    return Object.entries(byVenue).map(([venue, { races: venueRaces, country }]) => ({
+      date: today,
+      venue,
+      country,
+      races: venueRaces.sort((a, b) => a.raceNumber - b.raceNumber)
+    }))
+  } catch (err) {
+    console.error('getTodayRacecards error:', err)
+    return []
+  }
+}
+
 // Get race results for a specific date
 export async function getRaceResults(date: string): Promise<RaceDay[]> {
   try {
-    const data = await fetchRacing(`/results?date=${date}`)
+    const response = await fetchRacing(`/results/${date}`)
+    const races = extractRaces(response)
 
-    const races: Race[] = Array.isArray(data)
-      ? data.map(transformRace)
-      : (data.races || data.results || data.data || []).map(transformRace)
-
-    const byVenue: Record<string, Race[]> = {}
+    const byVenue: Record<string, { races: Race[]; country: string }> = {}
     races.forEach(race => {
-      if (!byVenue[race.venue]) byVenue[race.venue] = []
-      byVenue[race.venue].push(race)
+      if (!byVenue[race.venue]) byVenue[race.venue] = { races: [], country: race.country || 'Unknown' }
+      byVenue[race.venue].races.push(race)
     })
 
-    return Object.entries(byVenue).map(([venue, venueRaces]) => ({
+    return Object.entries(byVenue).map(([venue, { races: venueRaces, country }]) => ({
       date,
       venue,
+      country,
       races: venueRaces.sort((a, b) => a.raceNumber - b.raceNumber)
     }))
   } catch (err) {
@@ -194,17 +239,29 @@ export async function getRaceCard(raceId: string): Promise<Race | null> {
 // Test connection to API - returns true if working
 export async function testRacingAPI(): Promise<{ ok: boolean; message: string; data?: any }> {
   try {
+    const response = await fetchRacing('/results/yesterday')
+
+    // Count races in response
+    let count = 0
+    let countries: string[] = []
+    if (Array.isArray(response)) {
+      count = response.length
+    } else if (response?.data) {
+      const arr = Array.isArray(response.data) ? response.data : [response.data]
+      count = arr.length
+      countries = [...new Set<string>(arr.map((r: any) => r.country || r.nation || '').filter(Boolean))]
+    } else if (response?.races) {
+      count = response.races.length
+    }
+
     const yesterday = new Date()
     yesterday.setDate(yesterday.getDate() - 1)
     const dateStr = yesterday.toISOString().split('T')[0]
 
-    const data = await fetchRacing(`/races?date=${dateStr}`)
-    const count = Array.isArray(data) ? data.length : (data.races?.length || data.data?.length || 0)
-
     return {
       ok: true,
-      message: `Connected. Found ${count} races for ${dateStr}`,
-      data: data
+      message: `Connected. Found ${count} races for ${dateStr}${countries.length ? `. Countries: ${countries.join(', ')}` : ''}`,
+      data: { count, meta: response?.meta, sampleKeys: response ? Object.keys(response).slice(0, 10) : [] }
     }
   } catch (err: any) {
     return { ok: false, message: err.message }
