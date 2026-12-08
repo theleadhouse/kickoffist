@@ -1,69 +1,155 @@
-import Image from "next/image";
+import { getTodayEPLMatches, getRecentEPLResults, getUpcomingEPLFixtures, getEPLStandings } from '@/lib/football'
+import { getYesterdayRaces } from '@/lib/racing'
+import MatchCard from '@/components/MatchCard'
+import StandingsMini from '@/components/StandingsMini'
+import RacingMini from '@/components/RacingMini'
+import LiveTicker from '@/components/LiveTicker'
+import Link from 'next/link'
 
-export default function Home() {
+export const revalidate = 300 // Revalidate every 5 minutes
+
+export default async function HomePage() {
+  // Fetch all data in parallel
+  const [todayMatches, recentResults, upcomingFixtures, standings, raceDays] = await Promise.allSettled([
+    getTodayEPLMatches(),
+    getRecentEPLResults(6),
+    getUpcomingEPLFixtures(6),
+    getEPLStandings(),
+    getYesterdayRaces()
+  ])
+
+  const today = todayMatches.status === 'fulfilled' ? todayMatches.value : []
+  const recent = recentResults.status === 'fulfilled' ? recentResults.value : []
+  const upcoming = upcomingFixtures.status === 'fulfilled' ? upcomingFixtures.value : []
+  const table = standings.status === 'fulfilled' ? standings.value : []
+  const racing = raceDays.status === 'fulfilled' ? raceDays.value : []
+
+  const liveMatches = today.filter(m => m.status === 'IN_PLAY' || m.status === 'PAUSED')
+  const hasLive = liveMatches.length > 0
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="max-w-6xl mx-auto">
+      {/* Live ticker - only shows if live matches */}
+      {hasLive && <LiveTicker matches={liveMatches} />}
+
+      {/* Hero section */}
+      <div className="px-4 pt-5 pb-3">
+        <div className="flex items-baseline justify-between mb-4">
+          <div>
+            <h1 className="font-black text-3xl uppercase tracking-tight leading-none">
+              {hasLive ? (
+                <><span className="live-dot mr-2" />Live Now</>
+              ) : 'Premier League'}
+            </h1>
+            <p className="text-[#64748B] text-xs mt-1">
+              All times in Indian Standard Time (IST)
+            </p>
+          </div>
+          <Link href="/epl" className="text-[#FF6B00] text-sm font-bold uppercase tracking-wide hover:text-[#FF8C33]">
+            Full EPL →
+          </Link>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+
+        {/* Today's matches or recent results */}
+        {today.length > 0 ? (
+          <div className="space-y-2">
+            <p className="text-xs text-[#64748B] uppercase tracking-wider mb-3">
+              {hasLive ? "Live Matches" : "Today's Matches"}
+            </p>
+            {today.map(match => (
+              <MatchCard key={match.id} match={match} />
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <p className="text-xs text-[#64748B] uppercase tracking-wider mb-3">Recent Results</p>
+            {recent.slice(0, 4).map(match => (
+              <MatchCard key={match.id} match={match} />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Two column layout on desktop */}
+      <div className="px-4 pb-6 grid md:grid-cols-3 gap-6 mt-4">
+        {/* Left: Upcoming fixtures */}
+        <div className="md:col-span-2 space-y-6">
+          {upcoming.length > 0 && (
+            <section>
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="font-extrabold text-lg uppercase tracking-wide text-[#FF6B00]">
+                  Upcoming Fixtures
+                </h2>
+                <Link href="/fixtures" className="text-xs text-[#64748B] hover:text-white">
+                  See all →
+                </Link>
+              </div>
+              <div className="space-y-2">
+                {upcoming.map(match => (
+                  <MatchCard key={match.id} match={match} compact />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Racing section */}
+          {racing.length > 0 && (
+            <section>
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-extrabold text-lg uppercase tracking-wide text-[#FF6B00]">
+                    🏇 Indian Racing
+                  </h2>
+                  <span className="text-[10px] text-[#64748B] border border-[#1E3A5F] rounded px-2 py-0.5">
+                    Yesterday
+                  </span>
+                </div>
+                <Link href="/racing" className="text-xs text-[#64748B] hover:text-white">
+                  Race cards →
+                </Link>
+              </div>
+              <RacingMini raceDays={racing} />
+            </section>
+          )}
+
+          {racing.length === 0 && (
+            <section>
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="font-extrabold text-lg uppercase tracking-wide text-[#FF6B00]">
+                  🏇 Indian Racing
+                </h2>
+              </div>
+              <div className="bg-[#122236] rounded-lg border border-[#1E3A5F] p-6 text-center">
+                <p className="text-[#64748B] text-sm">
+                  No racing data available. Indian race meetings typically run on weekends.
+                </p>
+                <Link href="/racing" className="inline-block mt-3 text-[#FF6B00] text-sm font-bold uppercase hover:text-[#FF8C33]">
+                  View Race Section →
+                </Link>
+              </div>
+            </section>
+          )}
         </div>
-      </main>
+
+        {/* Right: Standings mini table */}
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="font-extrabold text-lg uppercase tracking-wide text-[#FF6B00]">
+              EPL Table
+            </h2>
+            <Link href="/standings" className="text-xs text-[#64748B] hover:text-white">
+              Full table →
+            </Link>
+          </div>
+          {table.length > 0 ? (
+            <StandingsMini standings={table.slice(0, 10)} />
+          ) : (
+            <div className="bg-[#122236] rounded-lg border border-[#1E3A5F] p-4 text-center">
+              <p className="text-[#64748B] text-sm">Standings unavailable</p>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
-  );
+  )
 }
