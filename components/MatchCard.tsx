@@ -1,5 +1,6 @@
+'use client'
+
 import { Match } from '@/lib/football'
-import Image from 'next/image'
 
 interface MatchCardProps {
   match: Match
