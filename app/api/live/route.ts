@@ -1,3 +1,5 @@
+export const dynamic = 'force-static'
+
 import { NextResponse } from 'next/server'
 import { getLiveEPLMatches, getTodayEPLMatches } from '@/lib/football'
 
